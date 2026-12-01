@@ -106,7 +106,7 @@ class SavedQueryViewSet(ModelViewSet):
         return qs
 
     @classmethod
-    def get_serializer_class(cls, serializer_path):
+    def get_serializer_class_from_registry(cls, serializer_path):
         if isString(serializer_path):
             try:
                 return SerializerRegistry.get(serializer_path)
@@ -140,7 +140,7 @@ class SavedQueryViewSet(ModelViewSet):
         if query_result_return:
             return qs
         else:
-            serializer_to_use = self.__class__.get_serializer_class(query.serailizer_name)
+            serializer_to_use = self.__class__.get_serializer_class_from_registry(query.serailizer_name)
 
             if issubclass(serializer_to_use, BaseSerializer):
                 if qs.exists():
