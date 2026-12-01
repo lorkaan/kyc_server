@@ -22,6 +22,7 @@ import csv
 from django.http import HttpResponse
 from django.utils import timezone
 import re
+import logging
 
 
 ALLOWED_MODELS = {
@@ -56,6 +57,8 @@ class SavedQueryViewSet(ModelViewSet):
     queryset = SavedQuery.objects.all()
     serializer_class = SavedQuerySerializer
 
+    logger = logging.getLogger()
+
     def get_queryset(self):
         user = self.request.user
 
@@ -73,6 +76,17 @@ class SavedQueryViewSet(ModelViewSet):
                 permissions__target_id=str(user.id)
             )
         ).distinct()
+
+    @classmethod
+    def is_serializer_class(cls, serializer):
+        try:
+            if issubclass(serializer, BaseSerializer):
+                return True
+            else:
+                return False
+        except Exception as e:
+            cls.logger.error(f"Error: {e}")
+            return False
     
     @classmethod
     def apply_extra_options(cls, qs, extra_options):
@@ -142,7 +156,7 @@ class SavedQueryViewSet(ModelViewSet):
         else:
             serializer_to_use = self.__class__.get_serializer_class_from_registry(query.serailizer_name)
 
-            if issubclass(serializer_to_use, BaseSerializer):
+            if self.__class__.is_serializer_class(serializer_to_use):
                 if qs.exists():
                     return serializer_to_use(qs, many=True).data
 
