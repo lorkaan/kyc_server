@@ -164,7 +164,7 @@ class RiskScoreSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = RiskScore
-        fields = ["id", "score", "label", "label_choices", "created_by"]
+        fields = ["id", "score", "label", "label_choices", "created_by", "doc_path"]
 
     def get_label_choices(self, obj):
         return [
@@ -189,6 +189,12 @@ class RiskScoreWriteSerializer(serializers.Serializer):
     label = serializers.ChoiceField(
         choices=RiskScore.RiskCategory.choices,
         required=False
+    )
+    doc_path = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_null=True,
+        allow_blank=True
     )
 
     def validate(self, attrs):

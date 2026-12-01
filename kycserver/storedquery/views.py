@@ -4,18 +4,20 @@ import time
 from django.forms import ValidationError
 from django.shortcuts import render
 from django.db import models
+from .registry import SerializerRegistry
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.apps import apps
 from django.db.models import Q
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.serializers import BaseSerializer
 
 from utils.queryAstHandler import AnnotatedQueryAstHandler, QueryAstHandler
 
 from .models import SavedQuery, SavedQueryPermission
 from .serializers import DynamicResultSerializer, SavedQuerySerializer, SavedQueryPermissionSerializer
-from utils.type_utils import isList
+from utils.type_utils import isList, isString
 import csv
 from django.http import HttpResponse
 from django.utils import timezone
@@ -103,6 +105,16 @@ class SavedQueryViewSet(ModelViewSet):
 
         return qs
 
+    @classmethod
+    def get_serializer_class(cls, serializer_path):
+        if isString(serializer_path):
+            try:
+                return SerializerRegistry.get(serializer_path)
+            except Exception:
+                return None
+        else:
+            return None
+
     @action(detail=True, methods=["get"])
     def permissions(self, request, pk=None):
         query = self.get_object()
@@ -128,18 +140,25 @@ class SavedQueryViewSet(ModelViewSet):
         if query_result_return:
             return qs
         else:
-            
-            virtual_fields = getattr(qs, "_virtual_fields", [])
-            objects = list(qs)
-            new_data = list(qs.values())
-            if virtual_fields:
-                new_data = AnnotatedQueryAstHandler.apply_virtual_fields(
-                    new_data,
-                    objects,
-                    virtual_fields
-                )
+            serializer_to_use = self.__class__.get_serializer_class(query.serailizer_name)
 
-            return new_data
+            if issubclass(serializer_to_use, BaseSerializer):
+                if qs.exists():
+                    return serializer_to_use(qs, many=True).data
+
+                return []
+            else:
+                virtual_fields = getattr(qs, "_virtual_fields", [])
+                objects = list(qs)
+                new_data = list(qs.values())
+                if virtual_fields:
+                    new_data = AnnotatedQueryAstHandler.apply_virtual_fields(
+                        new_data,
+                        objects,
+                        virtual_fields
+                    )
+
+                return new_data
     
     @action(detail=True, methods=['post'])
     def run(self, request, pk=None):

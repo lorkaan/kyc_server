@@ -34,6 +34,8 @@ class SavedQuery(BaseModel):
 
     prettifyHeaders = models.BooleanField(default=True)
 
+    serailizer_name = models.CharField(max_length=255, null=True, blank=True)
+
     class Meta:
         constraints = [
             models.CheckConstraint(
@@ -51,6 +53,12 @@ class SavedQuery(BaseModel):
             "query": self.query,
             "model": self.model
         }
+
+    def save(self, *args, **kwargs):
+        if self.serailizer_name is not None:
+            self.serailizer_name = self.serailizer_name.strip() or None
+
+        super().save(*args, **kwargs)
     
     def get_model_class(self):
         app_label, model_name = self.model.split(".")

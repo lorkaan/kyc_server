@@ -6,7 +6,7 @@ from encrypt.models import REPRESENTATION_HANDLERS, EncryptionType, EncryptionVa
 from kyc.data_types import AnswerTypeEnum
 from globalparams.models import GlobalParameter
 from watchdog.generate_signals import create_signal
-from utils.type_utils import isInteger
+from utils.type_utils import isInteger, isString
 from party.models import Party, PartyType
 import pghistory
 from django.core.exceptions import ValidationError
@@ -158,6 +158,8 @@ class RiskScore(BaseModel):
     # Added a created by User to ensure that Risk Scores are validated by user
     created_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name="risk_scores_created")
 
+    doc_path = models.CharField(max_length=255, null=True, blank=True)
+
     class Meta:
         ordering = ["-created_at"]
 
@@ -196,6 +198,8 @@ class RiskScore(BaseModel):
         return cls.RiskCategory.LOW
     
     def normalize(self):
+        if not isString(self.doc_path):
+            self.doc_path = None
         if (not isInteger(self.score) or self.score < 0) and not isinstance(self.label, self.__class__.RiskCategory):
             # sensible default
             raise ValidationError(f"Got Invalid score {type(self.score)} --> {self.score} and invalid label {type(self.label)} --> {self.label}")
@@ -222,7 +226,7 @@ class RiskScore(BaseModel):
         return super().full_clean(*args, **kwargs)
 
     @classmethod
-    def create(cls, kyc_record=None, score=None, label=None):
+    def create(cls, kyc_record=None, score=None, label=None, doc_path=None):
         if label is not None and not isinstance(label, cls.RiskCategory):
             try:
                 label = cls.RiskCategory(label)  # 🔥 converts "M" → RiskCategory.MEDIUM
@@ -232,7 +236,8 @@ class RiskScore(BaseModel):
         obj = cls(
             kyc_record=kyc_record,
             score=score,
-            label=label
+            label=label,
+            doc_path=doc_path
         )
 
         obj.full_clean()

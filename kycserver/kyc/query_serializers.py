@@ -1,9 +1,10 @@
 
-from kycserver.agenda import serializers
-from kycserver.kyc.models import KYCRecord
-from kycserver.kyc.serializers import KYCStatusSerializer, KycAnswerSerializer, RiskScoreSerializer
+from agenda import serializers
+from kyc.models import KYCRecord
+from kyc.serializers import KYCStatusSerializer, KycAnswerSerializer, RiskScoreSerializer
+from storedquery.registry import SerializerRegistry
 
-
+@SerializerRegistry.register("kyc_record")
 class KYCRecordQuerySerializer(serializers.ModelSerializer):
     status = KYCStatusSerializer(read_only=True)
 

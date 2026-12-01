@@ -1,15 +1,48 @@
 from django.db import models
+from django.db.models.functions import Trim
+from django.db.models.lookups import Exact
+from django.db.models import Value
 import uuid
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.apps import apps
+from django.utils.module_loading import import_string
 
 from utils.type_utils import isString
 
 
 # Create your models here.
 
-class BaseModel(models.Model):
+class SerializerAssignMixin(models.Model):
+
+    serializer_path = models.CharField(max_length=255, null=True, blank=True)
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(serializer_path__isnull=True) |
+                    ~Exact(Trim("serializer_path"), Value(""))
+                ),
+                name="%(app_label)s_%(class)s_serializer_path_not_blank"
+            )
+        ]
+
+    def get_serializer(self):
+        if not self.serializer_path:
+            return None
+
+        return import_string(self.serializer_path)
+
+    def save(self, *args, **kwargs):
+        if self.serializer_path is not None:
+            self.serializer_path = self.serializer_path.strip() or None
+
+        super().save(*args, **kwargs)
+
+
+class BaseModel(SerializerAssignMixin, models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -211,7 +211,8 @@ class KYCRecordViewSet(ModelViewSet):
             if risk_score != None:
                 risk_label = risk_score.get("label", None)
                 if risk_label != None:
-                    new_risk_score = RiskScore.create(kyc_record=record, label=risk_label)
+                    risk_score_doc_path = risk_score.get("doc_path", None)
+                    new_risk_score = RiskScore.create(kyc_record=record, label=risk_label, doc_path=risk_score_doc_path)
                     create_signal(instance=new_risk_score, signal_type_label="new_risk_score_created")
             record.save()
             return Response({"update": True})

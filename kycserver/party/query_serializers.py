@@ -1,10 +1,12 @@
 from kyc.query_serializers import KYCRecordQuerySerializer
+from storedquery.registry import SerializerRegistry
 
 from .models import Party, PartyRelationship
 
 from .serializers import PartyRelationshipMetadataSerializer
 from rest_framework import serializers
 
+@SerializerRegistry.register("party")
 class PartyQuerySerializer(serializers.ModelSerializer):
 
     party_type = serializers.SlugRelatedField(
