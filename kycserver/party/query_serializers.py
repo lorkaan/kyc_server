@@ -58,6 +58,7 @@ class PartyQuerySerializer(serializers.ModelSerializer):
 
         return KYCRecordQuerySerializer(record).data
 
+@SerializerRegistry.register("party_relationship")
 class PartyRelationshipQuerySerializer(serializers.ModelSerializer):
     metadata = PartyRelationshipMetadataSerializer(read_only=True)  # many?
 
