@@ -69,7 +69,7 @@ def create_expiry_event_action(results, config, context):
         if isinstance(target, KYCRecord) and target.expiry_date != None:
             try:
                 event_type = AgendaEventType.objects.get(code="kyc_record_expiry")
-            except KYCStatus.DoesNotExist as e:
+            except AgendaEventType.DoesNotExist as e:
                 logger.error(f"Can not get status pending for signal: {signal_obj.pk}")
                 event_type=None
             finally:
