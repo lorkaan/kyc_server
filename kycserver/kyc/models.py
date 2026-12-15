@@ -574,7 +574,7 @@ class KycQuestion(models.Model):
         # -------------------------------
         # Enforce encryption whitelist
         # -------------------------------
-        if self.answer_type not in REPRESENTATION_HANDLERS.keys():
+        if self.encrypt_type != None and self.answer_type not in REPRESENTATION_HANDLERS.keys():
             raise ValidationError(
                 {"answer_type": f"Answer type '{self.answer_type}' is not allowed for encryption."}
             )

@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .forms import GlobalParameterAdminForm
-from .models import GlobalParameter, StringValue
+from .models import BooleanValue, DateTimeValue, FloatValue, GlobalParameter, IntValue, JsonValue, StringValue
 
 '''
 @admin.register(GlobalParameter)
@@ -20,4 +20,9 @@ class GlobalParameterAdmin(admin.ModelAdmin):
 '''
         
 admin.site.register(StringValue)
+admin.site.register(IntValue)
+admin.site.register(JsonValue)
+admin.site.register(FloatValue)
+admin.site.register(BooleanValue)
+admin.site.register(DateTimeValue)
 admin.site.register(GlobalParameter)
