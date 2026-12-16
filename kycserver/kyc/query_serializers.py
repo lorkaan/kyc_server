@@ -1,5 +1,5 @@
 
-from agenda import serializers
+from rest_framework import serializers
 from kyc.models import KYCRecord
 from kyc.serializers import KYCStatusSerializer, KycAnswerSerializer, RiskScoreSerializer
 
