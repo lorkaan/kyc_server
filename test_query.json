@@ -836,6 +836,7 @@
     {
         "name": "Person CTSP Benefical Owner Relationships",
         "description": "Generate CTSP Beneficial Owner Relationships Person -> Company",
+        "serializer_name": "party_relationship",
         "query": {
             "model": "party.PartyRelationship",
             "params": {
@@ -1254,6 +1255,7 @@
     {
         "name": "Company CTSP Benefical Owner Relationships",
         "description": "Generate CTSP Beneficial Owner Relationships Company -> Person",
+        "serializer_name": "party_relationship",
         "query": {
             "model": "party.PartyRelationship",
             "params": {
