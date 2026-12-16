@@ -1,4 +1,5 @@
 from kyc.query_serializers import KYCRecordQuerySerializer
+from kyc.models import KYCRecord
 
 
 from .models import Party, PartyRelationship
@@ -51,7 +52,10 @@ class PartyQuerySerializer(serializers.ModelSerializer):
         }
 
     def get_active_record(self, obj):
-        record = obj.current_records[0] if obj.current_records else None
+        record = KYCRecord.objects.filter(
+            party=obj,
+            is_current=True
+        ).order_by("-created_at").first()
 
         if record is None:
             return None
