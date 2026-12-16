@@ -149,18 +149,35 @@ class SavedQueryViewSet(ModelViewSet):
             "limit": data.get("limit"),
             "filters": data.get("filters")    # additional ad-hoc filtering
         }
+
+        serializer_to_use = self.__class__.get_serializer_class_from_registry(query.serailizer_name)
+        if serializer_to_use != None and self.__class__.is_serializer_class(serializer_to_use):
+            extra_options["extra_serializer"] = serializer_to_use
+
         query_results = AnnotatedQueryAstHandler.run(query.to_ast_payload(), params, annotateFlag = not query_result_return)
         qs = self.__class__.apply_extra_options(query_results, extra_options)
         if query_result_return:
             return qs
         else:
-            serializer_to_use = self.__class__.get_serializer_class_from_registry(query.serailizer_name)
+            
 
             self.__class__.logger.error(f"Given Name: {query.serailizer_name}\n\tSerializer: {serializer_to_use}\n\t{type(serializer_to_use)}")
 
             if serializer_to_use != None and self.__class__.is_serializer_class(serializer_to_use):
                 if qs.exists():
-                    return serializer_to_use(qs, many=True).data
+                    objects = list(qs)
+
+                    serialized_data = serializer_to_use(
+                        objects,
+                        many=True,
+                    ).data
+
+                    final_data = AnnotatedQueryAstHandler.enrich_serialized_data(
+                        qs,
+                        serialized_data,
+                    )
+
+                    return final_data
 
                 return []
             else:

@@ -3,6 +3,8 @@ import re
 from django.db.models import F, Q, Exists, Model, OuterRef, Subquery, Value
 from django.contrib.contenttypes.models import ContentType
 
+from kycserver.encrypt.serializers import EncryptionValueSerializer
+
 from .compute_functions import COMPUTE_OPS
 from party.models import Party, PartyRelationship
 from utils.dsl_evaluator import DslEvaluator
@@ -511,65 +513,118 @@ class FieldDefinitionInterface:
         def __str__(self):
             return f"{self.custom_name}"
 
+
 class AnnotatedQueryAstHandler(QueryAstHandler):
 
     logger = logging.getLogger()
 
-    ANSWER_PATTERN = re.compile(r"(?P<key>\w+)\[(?P<code>.+?)\](__(?P<extra_key>\w+))?\.(?P<field>.+)")
+    ANSWER_PATTERN = re.compile(
+        r"(?P<key>\w+)\[(?P<code>.+?)\](__(?P<extra_key>\w+))?\.(?P<field>.+)"
+    )
+
+    @classmethod
+    def resolve_kyc_answer(cls, answer, value_field):
+
+        if answer is None:
+            return None
+
+        if answer.value_encrypt_id:
+            plaintext = EncryptionValueSerializer(
+                answer.value_encrypt
+            ).data.get("plaintext")
+
+            encrypted_field = REPRESENTATION_HANDLERS.get(
+                answer.value_encrypt.data_type
+            )
+
+            if encrypted_field == value_field:
+                return plaintext
+
+        return getattr(answer, value_field, None)
 
     ANSWER_PATH_REGISTRY = {
         "answer": {
             "model": KycAnswer,
+            "resolver": resolve_kyc_answer,
             "configs": {
                 KYCRecord: {
-                    "join": {"kyc_record": OuterRef("pk")}
+                    "join": {
+                        "kyc_record": OuterRef("pk")
+                    },
+                    "python_lookup": {
+                        "lookup": "kyc_record_id",
+                        "root_id": "pk",
+                    },
                 },
                 Party: {
-                    "join": {"kyc_record__party": OuterRef("pk")}
+                    "join": {
+                        "kyc_record__party": OuterRef("pk")
+                    },
+                    "python_lookup": {
+                        "lookup": "kyc_record__party_id",
+                        "root_id": "pk",
+                    },
                 },
-                # extend as needed
-            }
+            },
         },
+
         "party_answer": {
             "model": KycAnswer,
+            "resolver": resolve_kyc_answer,
             "configs": {
                 PartyRelationship: {
-                    "join": {"kyc_record__party": OuterRef("party_id")},
+                    "join": {
+                        "kyc_record__party": OuterRef("party_id")
+                    },
                     "filters": {
                         "kyc_record__is_current": True,
-                        "repeat_index": 0
-                    }
-                }
-                # extend as needed
-            }
+                        "repeat_index": 0,
+                    },
+                    "python_lookup": {
+                        "lookup": "kyc_record__party_id",
+                        "root_id": "party_id",
+                    },
+                },
+            },
         },
+
         "target_party_answer": {
             "model": KycAnswer,
+            "resolver": resolve_kyc_answer,
             "configs": {
                 PartyRelationship: {
-                    "join": {"kyc_record__party": OuterRef("target_party_id")},
+                    "join": {
+                        "kyc_record__party": OuterRef("target_party_id")
+                    },
                     "filters": {
                         "kyc_record__is_current": True,
-                        "repeat_index": 0
-                    }
-                }
-                # extend as needed
-            }
-        }
+                        "repeat_index": 0,
+                    },
+                    "python_lookup": {
+                        "lookup": "kyc_record__party_id",
+                        "root_id": "target_party_id",
+                    },
+                },
+            },
+        },
     }
 
     path_splitter = "."
-
     field_def_key = f"query{path_splitter}fields"
     annotate_flag_key = "annotateFlag"
+
+    # ---------------------------------------------------------
+    # FIELD SPLITTING
+    # ---------------------------------------------------------
 
     @classmethod
     def split_fields(cls, field_defs):
         """
         Separates field definitions into:
-        - db_fields: ORM paths, answer-path subqueries, and computed fields
+        - db_fields: ORM paths, answer-path subqueries, computed fields
         - virtual_fields: Python-resolved dot paths
         """
+
         db_fields = []
         virtual_fields = []
 
@@ -583,27 +638,30 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
             path = getattr(fd, "field_path", None)
             compute = getattr(fd, "compute", None)
 
-            # Keep valid computed fields, even if they have no field_path.
             is_computed = isDict(compute, keys=["op"])
 
             if is_computed:
                 db_fields.append(fd)
                 continue
 
-            # Non-computed fields must have a valid string path.
             if not isString(path) or not path.strip():
                 continue
 
-            # Answer paths require ORM subqueries.
             if cls.ANSWER_PATTERN.fullmatch(path):
                 db_fields.append(fd)
+
             elif "." in path:
                 virtual_fields.append(fd)
+
             else:
                 db_fields.append(fd)
 
         return db_fields, virtual_fields
-    
+
+    # ---------------------------------------------------------
+    # DOT PATH RESOLUTION
+    # ---------------------------------------------------------
+
     @classmethod
     def resolve_dot_path(cls, obj, path):
         """
@@ -615,8 +673,9 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
         - target.name
 
         Special keyword:
-        - 'target' → resolves GenericForeignKey (content_object)
+        - target -> GenericForeignKey (content_object)
         """
+
         if not obj or not isString(path):
             return None
 
@@ -624,16 +683,39 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
         cur = obj
 
         for part in parts:
+
             if cur is None:
                 return None
 
             if part == "target":
                 cur = getattr(cur, "content_object", None)
+
             else:
                 cur = getattr(cur, part, None)
 
         return cur
-    
+
+    @classmethod
+    def get_attr_path(cls, obj, path):
+        """
+        Resolve Django-style __ attribute paths in Python.
+        """
+
+        current = obj
+
+        for part in path.split("__"):
+
+            if current is None:
+                return None
+
+            current = getattr(current, part, None)
+
+        return current
+
+    # ---------------------------------------------------------
+    # VALUE NORMALIZATION
+    # ---------------------------------------------------------
+
     @classmethod
     def normalize_value(cls, value):
 
@@ -647,7 +729,11 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
             return value.isoformat()
 
         return value
-    
+
+    # ---------------------------------------------------------
+    # VIRTUAL FIELDS
+    # ---------------------------------------------------------
+
     @classmethod
     def apply_virtual_fields(cls, data, objects, virtual_fields):
 
@@ -660,6 +746,7 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
                 continue
 
             for fd in virtual_fields:
+
                 path = fd.field_path
                 key = fd.custom_name or path.replace(".", "_")
 
@@ -669,107 +756,304 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
 
         return data
 
+    # ---------------------------------------------------------
+    # ENCRYPTED ANSWER ENRICHMENT
+    # ---------------------------------------------------------
+
+    @classmethod
+    def apply_encrypted_answer_fields(
+        cls,
+        data,
+        objects,
+        field_defs,
+        root_model,
+    ):
+        """
+        Enrich SQL annotation dictionaries with decrypted KYC answers.
+
+        SQL remains responsible for normal answer values.
+
+        Python only replaces the SQL result when the selected
+        KycAnswer has value_encrypt_id populated.
+        """
+
+        if not data or not objects or not field_defs:
+            return data
+
+        for fd in field_defs:
+
+            path = getattr(fd, "field_path", None)
+
+            if not isinstance(path, str):
+                continue
+
+            match = cls.ANSWER_PATTERN.fullmatch(path)
+
+            if not match:
+                continue
+
+            key = match.group("key")
+            question_code = match.group("code")
+            extra_key = match.group("extra_key")
+            value_field = match.group("field")
+
+            # Only direct KycAnswer value fields are handled here.
+            if extra_key:
+                continue
+
+            config = cls.ANSWER_PATH_REGISTRY.get(key)
+
+            if not config:
+                continue
+
+            config_data = config["configs"].get(root_model)
+
+            if not config_data:
+                continue
+
+            python_lookup = config_data.get("python_lookup")
+
+            if not python_lookup:
+                continue
+
+            answer_model = config["model"]
+            resolver = config.get("resolver")
+
+            if not resolver:
+                continue
+
+            lookup_field = python_lookup["lookup"]
+            root_id_field = python_lookup["root_id"]
+
+            root_ids = {
+                cls.get_attr_path(obj, root_id_field)
+                for obj in objects
+            }
+
+            root_ids.discard(None)
+
+            if not root_ids:
+                continue
+
+            answer_filters = {
+                f"{lookup_field}__in": root_ids,
+                "question__key": question_code,
+                **config_data.get("filters", {}),
+                **(fd.filters or {}),
+            }
+
+            answers = (
+                answer_model.objects
+                .filter(**answer_filters)
+                .select_related(
+                    "value_encrypt",
+                    "value_encrypt__encrypt_type",
+                )
+                .order_by("pk")
+            )
+
+            answer_by_root = {}
+
+            for answer in answers:
+
+                answer_root_id = cls.get_attr_path(
+                    answer,
+                    lookup_field,
+                )
+
+                if answer_root_id not in answer_by_root:
+                    answer_by_root[answer_root_id] = answer
+
+            output_key = (
+                fd.custom_name
+                or path.replace("__", "_")
+            )
+
+            for row, obj in zip(data, objects):
+
+                if not isinstance(row, dict):
+                    continue
+
+                root_id = cls.get_attr_path(
+                    obj,
+                    root_id_field,
+                )
+
+                answer = answer_by_root.get(root_id)
+
+                if answer is None:
+                    continue
+
+                # Only decrypt when the FK exists.
+                if not answer.value_encrypt_id:
+                    continue
+
+                encrypted_field = REPRESENTATION_HANDLERS.get(
+                    answer.value_encrypt.data_type
+                )
+
+                # Ensure the encrypted value belongs to this field.
+                if encrypted_field != value_field:
+                    continue
+
+                row[output_key] = cls.normalize_value(
+                    resolver(answer, value_field)
+                )
+
+        return data
+
+    # ---------------------------------------------------------
+    # QUERY DEFINITION HELPERS
+    # ---------------------------------------------------------
+
     @classmethod
     def find_value_from_path(cls, obj, path):
+
         if not isString(path):
             return None
+
         path_elems = path.split(cls.path_splitter)
         cur = obj
+
         for p in path_elems:
+
             if isDict(cur):
                 cur = cur.get(p, None)
+
             else:
                 return None
+
         return cur
 
     @classmethod
     def getFields(cls, fields_defs):
+
         if not isList(fields_defs):
             return None
+
         fields = []
+
         for field_def in fields_defs:
+
             if isDict(field_def):
-                cur_def = FieldDefinitionInterface.create(**field_def)
-                if cur_def == None:
-                    continue
-                else:
+
+                cur_def = FieldDefinitionInterface.create(
+                    **field_def
+                )
+
+                if cur_def is not None:
                     fields.append(cur_def)
-            else:
-                continue
+
         return fields
+
+    # ---------------------------------------------------------
+    # SQL ANSWER SUBQUERIES
+    # ---------------------------------------------------------
 
     @classmethod
     def do_subquery_path(cls, root_model, match):
+
         key = match.group("key")
         question_code = match.group("code")
         value_field = match.group("field")
         extra_key = match.group("extra_key")
 
-        config = cls.ANSWER_PATH_REGISTRY.get(key, None)
+        config = cls.ANSWER_PATH_REGISTRY.get(key)
+
         if not isDict(config, keys=["model", "configs"]):
             raise ValueError(f"No config object for {key}")
-        config_model = config.get("model", None)
+
+        config_model = config.get("model")
         config_configs = config.get("configs")
+
         if not config_model or not config_configs:
             raise ValueError(f"Invalid config for {key}")
 
         config_data = config_configs.get(root_model)
 
         if not config_data:
-            raise ValueError(f"No answer path configured for {root_model}")
+            raise ValueError(
+                f"No answer path configured for {root_model}"
+            )
 
         filters = {
             **config_data["join"],
-            **config_data["filters"],
-            "question__key": question_code
+            **config_data.get("filters", {}),
+            "question__key": question_code,
         }
 
-        subquery = config_model.objects.filter(
-            **filters
-        ).values(f"{extra_key.lstrip('_')}__{value_field}" if extra_key else value_field)[:1]
+        subquery = (
+            config_model.objects
+            .filter(**filters)
+            .order_by("pk")
+            .values(
+                f"{extra_key.lstrip('_')}__{value_field}"
+                if extra_key else value_field
+            )[:1]
+        )
 
         return subquery
 
+    # ---------------------------------------------------------
+    # EXPRESSION RESOLUTION
+    # ---------------------------------------------------------
+
     @classmethod
-    def resolve_expression(cls, value, root_model, filters=None):
-        # Nested compute
+    def resolve_expression(
+        cls,
+        value,
+        root_model,
+        filters=None,
+    ):
+
         if isDict(value, keys=["op"]):
             return cls.build_computed(value, root_model)
 
-        # Answer path
         if isinstance(value, str):
-            match = cls.ANSWER_PATTERN.match(value)
+
+            match = cls.ANSWER_PATTERN.fullmatch(value)
 
             if match:
-                queryset = cls.do_subquery_path(root_model, match)
+
+                queryset = cls.do_subquery_path(
+                    root_model,
+                    match,
+                )
 
                 if filters:
                     queryset = queryset.filter(**filters)
 
                 return Subquery(queryset)
 
-            # No filters: normal field reference
             if not filters:
                 return F(value.replace(".", "__"))
 
-            # Filters supplied: query the root model, correlated to this row
             queryset = (
                 root_model.objects
-                .filter(pk=OuterRef("pk"), **filters)
+                .filter(
+                    pk=OuterRef("pk"),
+                    **filters,
+                )
                 .order_by()
                 .values(value.replace(".", "__"))[:1]
             )
-            
+
             return Subquery(queryset)
 
-        # Literal
         return Value(value)
+
+    # ---------------------------------------------------------
+    # COMPUTED FIELDS
+    # ---------------------------------------------------------
 
     @classmethod
     def build_computed(cls, fd, root_model):
 
-        # Accept both FieldDefinition and raw dict
-        compute_def = fd.compute if hasattr(fd, "compute") else fd
+        compute_def = (
+            fd.compute
+            if hasattr(fd, "compute")
+            else fd
+        )
 
         op = compute_def.get("op")
 
@@ -779,73 +1063,193 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
         func = COMPUTE_OPS.get(op)
 
         if not func:
-            raise ValueError(f"Unsupported compute op: {op}")
+            raise ValueError(
+                f"Unsupported compute op: {op}"
+            )
 
-        return func(compute_def, cls, root_model)
+        return func(
+            compute_def,
+            cls,
+            root_model,
+        )
 
-    
+    # ---------------------------------------------------------
+    # SQL ANNOTATIONS
+    # ---------------------------------------------------------
 
     @classmethod
-    def build_annotations(cls, root_model, field_defs): # root_model needs to be Actual Model Class Object
+    def build_annotations(cls, root_model, field_defs):
+
         annotations = {}
 
         for fd in field_defs:
-            key = fd.custom_name or fd.field_path.replace("__", "_")
+
+            key = (
+                fd.custom_name
+                or fd.field_path.replace("__", "_")
+            )
+
             compute_def = fd.compute
             path = fd.field_path
             filters = fd.filters
 
             if compute_def:
-                annotations[key] = cls.build_computed(fd, root_model)
+                annotations[key] = cls.build_computed(
+                    fd,
+                    root_model,
+                )
                 continue
 
-            annotations[key] = cls.resolve_expression(path, root_model, filters)
+            annotations[key] = cls.resolve_expression(
+                path,
+                root_model,
+                filters,
+            )
+
         return annotations
+
+    # ---------------------------------------------------------
+    # SELECT RELATED
+    # ---------------------------------------------------------
 
     @classmethod
     def get_select_related_fields(cls, field_defs):
+
         related = set()
 
         for fd in field_defs:
+
             path = getattr(fd, "field_path", None)
             compute = getattr(fd, "compute", None)
 
-            # Computed fields don't necessarily have a field_path.
             if isDict(compute, keys=["op"]):
                 continue
 
             if not isinstance(path, str) or not path.strip():
                 continue
 
-            # Answer paths are handled by subqueries, not select_related.
             if cls.ANSWER_PATTERN.fullmatch(path):
                 continue
 
             parts = path.split("__")[:-1]
+
             if parts:
                 related.add("__".join(parts))
 
         return list(related)
-    
+
+    # ---------------------------------------------------------
+    # MAIN QUERY RUNNER
+    # ---------------------------------------------------------
+
     @classmethod
     def run(cls, query_def, params={}, **kwargs):
-        annotateFlag = kwargs.pop(cls.annotate_flag_key, False)
-        results = super().run(query_def, params, **kwargs)
-        if annotateFlag:
-            field_list = cls.getFields(cls.find_value_from_path(query_def, cls.field_def_key))
-            if not isList(field_list):
-                return results
-            else:
-                db_fields, virtual_fields = cls.split_fields(field_list)
-                select_related_fields = cls.get_select_related_fields(db_fields)
-                if select_related_fields:
-                    results = results.select_related(*select_related_fields)
 
-                # Step 4: annotate fields
-                annotations = cls.build_annotations(results.model, db_fields)
-                if annotations:
-                    results = results.annotate(**annotations)
-                results._virtual_fields = virtual_fields
-                return results
-        else:
+        serializer_to_use = kwargs.pop(
+            "extra_serializer",
+            None,
+        ) # not used
+
+        annotateFlag = kwargs.pop(
+            cls.annotate_flag_key,
+            False,
+        )
+
+        results = super().run(
+            query_def,
+            params,
+            **kwargs,
+        )
+
+        if not annotateFlag:
             return results
+
+        field_list = cls.getFields(
+            cls.find_value_from_path(
+                query_def,
+                cls.field_def_key,
+            )
+        )
+
+        if not isList(field_list):
+            return results
+
+        db_fields, virtual_fields = cls.split_fields(
+            field_list
+        )
+
+        select_related_fields = cls.get_select_related_fields(
+            db_fields
+        )
+
+        if select_related_fields:
+            results = results.select_related(
+                *select_related_fields
+            )
+
+        annotations = cls.build_annotations(
+            results.model,
+            db_fields,
+        )
+
+        if annotations:
+            results = results.annotate(**annotations)
+
+        results._virtual_fields = virtual_fields
+        results._field_list = field_list
+
+        # Keep the queryset lazy. The caller should perform
+        # serialization and Python enrichment after evaluation.
+        return results
+
+    # ---------------------------------------------------------
+    # FINAL DICTIONARY ENRICHMENT
+    # ---------------------------------------------------------
+
+    @classmethod
+    def enrich_serialized_data(
+        cls,
+        results,
+        data,
+        field_list=None,
+    ):
+        """
+        Call after serializing the annotated queryset.
+
+        This is the final Python enrichment stage.
+        """
+
+        objects = list(results)
+
+        if field_list is None:
+            field_list = getattr(
+                results,
+                "_field_list",
+                [],
+            )
+
+        virtual_fields = getattr(
+            results,
+            "_virtual_fields",
+            [],
+        )
+
+        if not isinstance(data, list):
+            data = list(data)
+
+        data = [dict(row) for row in data]
+
+        data = cls.apply_virtual_fields(
+            data,
+            objects,
+            virtual_fields,
+        )
+
+        data = cls.apply_encrypted_answer_fields(
+            data=data,
+            objects=objects,
+            field_defs=field_list,
+            root_model=results.model,
+        )
+
+        return data

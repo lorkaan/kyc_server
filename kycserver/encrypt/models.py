@@ -1,8 +1,9 @@
 from django.db import models
 
 from kyc.data_types import AnswerTypeEnum
+from .cipherpol import CipherPolAgent
 import pghistory
-from .handlers import CipherPol
+from .handlers import CipherPol, DekHandler
 
 from base.models import BaseModel
 from django.core.exceptions import ValidationError
@@ -66,3 +67,20 @@ class EncryptionValue(BaseModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def decrypt(self):
+        if not self.dek or not self.encrypt_type:
+            return None
+
+        dek = DekHandler.decrypt_dek(self.dek)
+
+        algo_class = CipherPol.get(
+            self.encrypt_type.algorithm
+        )
+
+        if not issubclass(algo_class, CipherPolAgent):
+            raise TypeError(
+                f"Expected CipherPolAgent, got {algo_class}"
+            )
+
+        return algo_class.decrypt(self.ciphertext, dek)
