@@ -199,7 +199,18 @@ class PartyInputField(serializers.Field):
             payload = data.get("data", data)
 
             serializer = PartyCreateSerializer(data=payload)
-            serializer.is_valid(raise_exception=True)
+            try:
+                serializer.is_valid(raise_exception=True)
+            except serializers.ValidationError as exc:
+                errors = exc.detail
+
+                if "name" in errors:
+                    name = payload.get("name")
+                    errors["name"] = [
+                        f"Party '{name}' already exists."
+                    ]
+
+                raise serializers.ValidationError(errors)
             return serializer.save()
 
         else:

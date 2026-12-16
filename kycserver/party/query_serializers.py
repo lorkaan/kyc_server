@@ -23,7 +23,7 @@ class PartyQuerySerializer(serializers.ModelSerializer):
     class Meta:
         model = Party
         fields = [
-            "active_record"
+            "active_record",
             "id",
             "party_type",
             "name",
