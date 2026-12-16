@@ -156,6 +156,8 @@ class SavedQueryViewSet(ModelViewSet):
         else:
             serializer_to_use = self.__class__.get_serializer_class_from_registry(query.serailizer_name)
 
+            self.__class__.logger.error(f"Serializer: {serializer_to_use}\n\t{type(serializer_to_use)}")
+
             if self.__class__.is_serializer_class(serializer_to_use):
                 if qs.exists():
                     return serializer_to_use(qs, many=True).data
