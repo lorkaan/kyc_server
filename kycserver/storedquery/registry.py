@@ -33,7 +33,13 @@ class SerializerRegistry:
     @classmethod
     def get(cls, name):
         try:
-            return cls._registry[name]
+            serializer = cls._registry[name]
+
+            print("Registry value:", serializer)
+            print("Type:", type(serializer))
+            print("Is class:", isinstance(serializer, type))
+
+            return serializer
         except KeyError:
             raise LookupError(
                 f"Serializer '{name}' is not registered."
