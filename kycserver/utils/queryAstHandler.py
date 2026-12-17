@@ -4,6 +4,7 @@ from django.db.models import F, Q, Exists, Model, OuterRef, Subquery, Value
 from django.contrib.contenttypes.models import ContentType
 
 from encrypt.serializers import EncryptionValueSerializer
+from encrypt.models import REPRESENTATION_HANDLERS
 
 from .compute_functions import COMPUTE_OPS
 from party.models import Party, PartyRelationship
