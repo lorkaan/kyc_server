@@ -523,7 +523,7 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
         r"(?P<key>\w+)\[(?P<code>.+?)\](__(?P<extra_key>\w+))?\.(?P<field>.+)"
     )
 
-    @classmethod
+    @staticmethod
     def resolve_kyc_answer(cls, answer, value_field):
 
         if answer is None:
