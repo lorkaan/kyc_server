@@ -514,7 +514,7 @@ class FieldDefinitionInterface:
         def __str__(self):
             return f"{self.custom_name}"
 
-def resolve_kyc_answer(cls, answer, value_field):
+def resolve_kyc_answer(answer, value_field):
 
         if answer is None:
             return None
