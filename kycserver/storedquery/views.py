@@ -16,7 +16,7 @@ from rest_framework.serializers import BaseSerializer
 from utils.queryAstHandler import AnnotatedQueryAstHandler, QueryAstHandler
 
 from .models import SavedQuery, SavedQueryPermission
-from .serializers import DynamicResultSerializer, SavedQuerySerializer, SavedQueryPermissionSerializer
+from .serializers import SavedQuerySerializer, SavedQueryPermissionSerializer
 from utils.type_utils import isList, isString
 import csv
 from django.http import HttpResponse
@@ -159,21 +159,31 @@ class SavedQueryViewSet(ModelViewSet):
         if query_result_return:
             return qs
         else:
-            
 
-            self.__class__.logger.error(f"Given Name: {query.serailizer_name}\n\tSerializer: {serializer_to_use}\n\t{type(serializer_to_use)}")
+            virtual_fields = getattr(qs, "_virtual_fields", [])
+            objects = list(qs)
+            new_data = list(qs.values())
+            if virtual_fields:
+                new_data = AnnotatedQueryAstHandler.apply_virtual_fields(
+                    new_data,
+                    objects,
+                    virtual_fields
+                )
+
+            #return new_data
+
+            #self.__class__.logger.error(f"Given Name: {query.serailizer_name}\n\tSerializer: {serializer_to_use}\n\t{type(serializer_to_use)}")
 
             if serializer_to_use != None and self.__class__.is_serializer_class(serializer_to_use):
                 if qs.exists():
-                    objects = list(qs)
 
                     serialized_data = serializer_to_use(
-                        objects,
+                        qs,
                         many=True,
                     ).data
 
                     final_data = AnnotatedQueryAstHandler.enrich_serialized_data(
-                        qs,
+                        new_data,
                         serialized_data,
                     )
 
@@ -181,17 +191,8 @@ class SavedQueryViewSet(ModelViewSet):
 
                 return []
             else:
-                virtual_fields = getattr(qs, "_virtual_fields", [])
-                objects = list(qs)
-                new_data = list(qs.values())
-                if virtual_fields:
-                    new_data = AnnotatedQueryAstHandler.apply_virtual_fields(
-                        new_data,
-                        objects,
-                        virtual_fields
-                    )
-
                 return new_data
+                
     
     @action(detail=True, methods=['post'])
     def run(self, request, pk=None):

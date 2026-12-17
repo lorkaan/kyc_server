@@ -1217,8 +1217,10 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
 
         This is the final Python enrichment stage.
         """
-
-        objects = list(results)
+        if isList(results):
+            objects = results
+        else:
+            objects = list(results)
 
         if field_list is None:
             field_list = getattr(
