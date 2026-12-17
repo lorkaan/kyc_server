@@ -514,17 +514,7 @@ class FieldDefinitionInterface:
         def __str__(self):
             return f"{self.custom_name}"
 
-
-class AnnotatedQueryAstHandler(QueryAstHandler):
-
-    logger = logging.getLogger()
-
-    ANSWER_PATTERN = re.compile(
-        r"(?P<key>\w+)\[(?P<code>.+?)\](__(?P<extra_key>\w+))?\.(?P<field>.+)"
-    )
-
-    @staticmethod
-    def resolve_kyc_answer(cls, answer, value_field):
+def resolve_kyc_answer(cls, answer, value_field):
 
         if answer is None:
             return None
@@ -542,6 +532,14 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
                 return plaintext
 
         return getattr(answer, value_field, None)
+
+class AnnotatedQueryAstHandler(QueryAstHandler):
+
+    logger = logging.getLogger()
+
+    ANSWER_PATTERN = re.compile(
+        r"(?P<key>\w+)\[(?P<code>.+?)\](__(?P<extra_key>\w+))?\.(?P<field>.+)"
+    )
 
     ANSWER_PATH_REGISTRY = {
         "answer": {
