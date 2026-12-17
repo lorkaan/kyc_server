@@ -154,44 +154,35 @@ class SavedQueryViewSet(ModelViewSet):
         if serializer_to_use != None and self.__class__.is_serializer_class(serializer_to_use):
             extra_options["extra_serializer"] = serializer_to_use
 
-        query_results = AnnotatedQueryAstHandler.run(query.to_ast_payload(), params, annotateFlag = not query_result_return)
-        qs = self.__class__.apply_extra_options(query_results, extra_options)
+        query_results = AnnotatedQueryAstHandler.run(
+            query.to_ast_payload(),
+            params,
+            annotateFlag=not query_result_return,
+        )
+
+        qs = self.__class__.apply_extra_options(
+            query_results,
+            extra_options,
+        )
+
         if query_result_return:
             return qs
-        else:
 
-            virtual_fields = getattr(qs, "_virtual_fields", [])
-            objects = list(qs)
-            new_data = list(qs.values())
-            if virtual_fields:
-                new_data = AnnotatedQueryAstHandler.apply_virtual_fields(
-                    new_data,
-                    objects,
-                    virtual_fields
-                )
+        # Materialize the queryset objects and get the dynamic query dictionaries.
+        objects = list(qs)
 
-            #return new_data
+        if not objects:
+            return []
 
-            #self.__class__.logger.error(f"Given Name: {query.serailizer_name}\n\tSerializer: {serializer_to_use}\n\t{type(serializer_to_use)}")
+        new_data = list(qs.values())
 
-            if serializer_to_use != None and self.__class__.is_serializer_class(serializer_to_use):
-                if qs.exists():
+        final_data = AnnotatedQueryAstHandler.enrich_serialized_data(
+            qs,
+            new_data,
+            objects=objects,
+        )
 
-                    serialized_data = serializer_to_use(
-                        qs,
-                        many=True,
-                    ).data
-
-                    final_data = AnnotatedQueryAstHandler.enrich_serialized_data(
-                        new_data,
-                        serialized_data,
-                    )
-
-                    return final_data
-
-                return []
-            else:
-                return new_data
+        return final_data
                 
     
     @action(detail=True, methods=['post'])

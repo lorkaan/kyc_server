@@ -1211,15 +1211,19 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
         results,
         data,
         field_list=None,
+        objects=None,
     ):
         """
-        Call after serializing the annotated queryset.
+        Enrich dynamic query dictionaries with virtual fields
+        and decrypted KYC answer values.
 
-        This is the final Python enrichment stage.
+        The queryset's values() output remains the base data.
         """
-        if isList(results):
-            objects = results
-        else:
+
+        # We need the original queryset for its model and metadata.
+        root_model = results.model
+
+        if objects is None:
             objects = list(results)
 
         if field_list is None:
@@ -1240,17 +1244,19 @@ class AnnotatedQueryAstHandler(QueryAstHandler):
 
         data = [dict(row) for row in data]
 
+        # 1. Add virtual fields.
         data = cls.apply_virtual_fields(
             data,
             objects,
             virtual_fields,
         )
 
+        # 2. Replace encrypted answer values.
         data = cls.apply_encrypted_answer_fields(
             data=data,
             objects=objects,
             field_defs=field_list,
-            root_model=results.model,
+            root_model=root_model,
         )
 
         return data
