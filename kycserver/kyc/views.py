@@ -294,6 +294,7 @@ class KYCRecordViewSet(ModelViewSet):
                 "id": g.id,
                 "key": g.key,
                 "label": g.label,
+                "description": g.description,
                 "order": g.order,
                 "is_repeatable": g.is_repeatable,
                 "questions": []

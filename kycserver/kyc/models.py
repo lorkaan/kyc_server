@@ -420,12 +420,19 @@ class KycQuestionGroup(models.Model):
     key = models.SlugField(unique=True)
     label = models.CharField(max_length=255)
     order = models.PositiveIntegerField(default=0)
+    description = models.TextField(null=True, blank=True)
     required = models.BooleanField(default=True)
     is_repeatable = models.BooleanField(default=False)  # NEW: repeatable group
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
         return self.label
+
+    def save(self, *args, **kwargs):
+        if self.description is not None:
+            self.description = self.description.strip() or None
+
+        super().save(*args, **kwargs)
 
 @pghistory.track()
 class ReferenceSet(models.Model):
