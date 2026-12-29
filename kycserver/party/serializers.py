@@ -274,6 +274,35 @@ class RelationshipInputSerializer(serializers.Serializer):
     end_date = serializers.DateField(required=False, allow_null=True)
     contact = serializers.BooleanField(required=False, default=False)
 
+    def get_expanded_roles(self, role):
+        Role = get_relationship_role_model()
+
+        if "&" not in role.label:
+            return [role]
+
+        role_labels = [
+            label.strip()
+            for label in role.label.split("&")
+        ]
+
+        if len(role_labels) < 2:
+            return [role]
+
+        roles = list(
+            Role.objects.filter(
+                label__in=role_labels
+            )
+        )
+
+        # Only expand if both roles exist
+        if len(roles) != 2:
+            return [role]
+
+        # Preserve the order in which the roles appear in the label
+        role_map = {r.label: r for r in roles}
+
+        return [role_map[label] for label in role_labels]
+
 class PartyGraphSerializer(serializers.Serializer):
     party = PartyInputField()
     relationships = RelationshipInputSerializer(many=True)
@@ -295,21 +324,30 @@ class PartyGraphSerializer(serializers.Serializer):
                     party = other_party
                     target_party = main_party
 
-                relationship = PartyRelationship.objects.create(
-                    party=party,
-                    target_party=target_party,
-                    role=rel["role"],
-                    start_date=rel["start_date"],
-                    end_date=rel.get("end_date"),
-                    contact=rel.get("contact")
+                relationship_roles = (
+                    self.fields["relationships"].child.get_expanded_roles(
+                        rel["role"]
+                    )
                 )
 
-                created_relationships.append(relationship)
+                for role in relationship_roles:
+                    relationship = PartyRelationship.objects.create(
+                        party=party,
+                        target_party=target_party,
+                        role=role,
+                        start_date=rel["start_date"],
+                        end_date=rel.get("end_date"),
+                        contact=rel.get("contact")
+                    )
+
+                    created_relationships.append(relationship)
 
             return {
                 "party": main_party,
                 "relationships": created_relationships
             }
+
+    
 
 class PartyGraphResponseSerializer(serializers.Serializer):
     party = PartySerializer()
