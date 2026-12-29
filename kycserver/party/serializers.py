@@ -277,12 +277,12 @@ class RelationshipInputSerializer(serializers.Serializer):
     def get_expanded_roles(self, role):
         Role = get_relationship_role_model()
 
-        if "&" not in role.label:
+        if "&" not in role.name:
             return [role]
 
         role_labels = [
             label.strip()
-            for label in role.label.split("&")
+            for label in role.name.split("&")
         ]
 
         if len(role_labels) < 2:
@@ -290,7 +290,7 @@ class RelationshipInputSerializer(serializers.Serializer):
 
         roles = list(
             Role.objects.filter(
-                label__in=role_labels
+                name__in=role_labels
             )
         )
 
@@ -299,7 +299,7 @@ class RelationshipInputSerializer(serializers.Serializer):
             return [role]
 
         # Preserve the order in which the roles appear in the label
-        role_map = {r.label: r for r in roles}
+        role_map = {r.name: r for r in roles}
 
         return [role_map[label] for label in role_labels]
 
