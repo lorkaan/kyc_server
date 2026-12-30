@@ -1,5 +1,5 @@
 from django.db import models
-from base.models import BaseModel
+from base.models import BaseModel, NullableGenericTargetMixin
 from watchdog.models import AlertSeverity
 from .data_type import EventStatus, TimeMeasurement
 import pghistory
@@ -59,9 +59,9 @@ class AgendaEventTypeAlertSchedule(models.Model):
         ]
 
 
-# Create your models here.
+# Nullable Generic Mixin added so that events with targets can be made
 @pghistory.track()
-class AgendaEvent(BaseModel):
+class AgendaEvent(BaseModel, NullableGenericTargetMixin):
 
     title = models.CharField(
         max_length=255

@@ -32,6 +32,12 @@ class AgendaEventSerializer(serializers.ModelSerializer):
         allow_null=True
     )
 
+    content_type = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    object_id = serializers.UUIDField(read_only=True)
+
+    content_object = serializers.StringRelatedField(read_only=True)
+
     # Computed fields
     is_past = serializers.ReadOnlyField()
     is_active = serializers.ReadOnlyField()
@@ -67,6 +73,9 @@ class AgendaEventSerializer(serializers.ModelSerializer):
             "is_past",
             "is_active",
             "created_at",
-            "updated_at"
+            "updated_at",
+            "content_type",
+            "object_id",
+            "content_object"
         ]
         read_only_fields = ["id", "is_past", "is_active"]

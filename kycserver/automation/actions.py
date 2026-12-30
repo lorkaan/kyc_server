@@ -2,10 +2,11 @@
 import logging
 import uuid
 from django.db import transaction
-from kyc.models import KYCRecord, KYCStatus, RiskScore
+from kyc.models import KYCRecord, KYCStatus, KycAnswer, KycQuestion, RiskScore
 from globalparams.actions import getGlobalParamByName
 from agenda.models import AgendaEvent, AgendaEventType
 from base.models import ModelSchemaMixin
+from kycserver.kyc.serializers import KycAnswerSerializer
 from party.models import Party
 from users.models import User
 from utils.type_utils import isNumber, isString
@@ -15,6 +16,7 @@ from utils.action_runner import ActionRunner
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
 from datetime import datetime, time
+from django.db import models
 
 logger = logging.getLogger(__name__)
 
@@ -61,34 +63,43 @@ def normalize_datetime(value):
 
     raise ValueError("Invalid datetime/date format for triggered_at")
 
+def create_event(event_type_code, title, start_time=None, end_time=None, target=None):
+    if start_time == None and end_time == None:
+        raise ValueError(f"Can not have both no start time and no end time.\n\tTitle: {title}\n\tType: {event_type_code}")
+    else:
+        try:
+            event_type = AgendaEventType.objects.get(code=event_type_code)
+            event_obj = AgendaEvent.objects.create(title=title, event_type=event_type, start_time=start_time, end_time=end_time)
+            if isinstance(target, models.Model):
+                event_obj.set_target(target)
+            event_obj.save()
+        except AgendaEventType.DoesNotExist as e:
+            raise ValueError(f"Event Type: {event_type_code} does not exist.\n\tException: {e}")
+        except Exception as e:
+            raise Exception(f"Error saving event: {e}")
+        
+
 @ActionRunner.register("create_expiry_event")
 def create_expiry_event_action(results, config, context):
     signal_obj = getSignal(context.get("signal_id", None))
     if signal_obj != None:
         target = signal_obj.content_object
         if isinstance(target, KYCRecord) and target.expiry_date != None:
-            try:
-                event_type = AgendaEventType.objects.get(code="kyc_record_expiry")
-            except AgendaEventType.DoesNotExist as e:
-                logger.error(f"Can not get status pending for signal: {signal_obj.pk}")
-                event_type=None
-            finally:
-                expiry_date = target.expiry_date
-                if isinstance(target.party, Party):
-                    if len(target.party.name) > 0:
-                        event_title = f"KYC Expired for Party: {str(target.party.name)}"
-                    elif isinstance(target.party.content_object, ModelSchemaMixin):
-                        event_title = f"KYC Expired for Party: {str(target.party.content_object.name)}"
-                    else:
-                        event_title = f"KYC Expired for Party: {str(target.party.id)}"
+            expiry_date = target.expiry_date
+            if isinstance(target.party, Party):
+                if len(target.party.name) > 0:
+                    event_title = f"KYC Expired for Party: {str(target.party.name)}"
+                elif isinstance(target.party.content_object, ModelSchemaMixin):
+                    event_title = f"KYC Expired for Party: {str(target.party.content_object.name)}"
                 else:
-                    event_title = f"KYC Expired - {str(target.id)}"
-                try:
-                    event_obj = AgendaEvent.objects.create(title=event_title, event_type=event_type, start_time=expiry_date)
-                    event_obj.save()
-                except Exception as e:
-                    logger.error(f"Error saving event: {e}")
-                return
+                    event_title = f"KYC Expired for Party: {str(target.party.id)}"
+            else:
+                event_title = f"KYC Expired - {str(target.id)}"
+            try:
+                create_event("kyc_record_expiry", event_title, start_time=expiry_date, target=target)
+            except Exception as e:
+                logger.error(f"Error saving event: {e}")
+            return
         else:
             return
     else:
@@ -279,4 +290,31 @@ def risk_score_updated_for_record(results, config, context):
             return
     else:
         return
-    
+
+@ActionRunner.register("kyc_record_submit")
+def check_soft_required_fields(results, config, context):
+    signal_obj = getSignal(context.get("signal_id", None))
+    if signal_obj != None:
+        target = signal_obj.content_object
+        if isinstance(target, KYCRecord):
+            soft_require_answers = KycAnswer.objects.filter(question__soft_required=True, kyc_record=target)
+            if soft_require_answers.exists():
+                serializer = KycAnswerSerializer(soft_require_answers, many=True)
+                for answer in serializer.data:
+                    if answer["value"] is None:
+                        event_title = ""
+                        current_time = None
+                        try:
+                            create_event("kyc_missing_information", event_title, start_time=current_time, target=target)
+                        except Exception as e:
+                            logger.error(f"Soft Requirement Check could not be completed for KYC: {target.id}")
+                        break
+                    else:
+                        continue
+                return
+            else:
+                return
+        else:
+            return
+    else:
+        return
