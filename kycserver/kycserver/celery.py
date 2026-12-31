@@ -3,6 +3,8 @@ import os
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "kycserver.settings")
 
+# Unknown if this is needed. It causes populate.retrant errors if kycserver.xxx.yyy is used in import
+# But also seems to not work correctly if not used ???
 import django
 django.setup() 
 

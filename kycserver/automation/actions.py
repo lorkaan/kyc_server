@@ -2,11 +2,11 @@
 import logging
 import uuid
 from django.db import transaction
-from kyc.models import KYCRecord, KYCStatus, KycAnswer, KycQuestion, RiskScore
+from kyc.models import KYCRecord, KYCStatus, KycAnswer, RiskScore
 from globalparams.actions import getGlobalParamByName
 from agenda.models import AgendaEvent, AgendaEventType
 from base.models import ModelSchemaMixin
-from kycserver.kyc.serializers import KycAnswerSerializer
+from kyc.serializers import KycAnswerSerializer
 from party.models import Party
 from users.models import User
 from utils.type_utils import isNumber, isString
